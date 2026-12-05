@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════
    CANCIONERO PASTORAL — funcionamiento
-   Versión 11 · 28/11/2026 (las secciones salen de la columna Sección del Sheet)
+   Versión 12 · 05/12/2026 (una canción puede estar en varias secciones: columna "Otras secciones")
    Si cambias este archivo, sube el número de ?v= en index.html
 
    ÍNDICE
@@ -356,7 +356,8 @@ async function loadFromSheet() {
     const head = (rows[0] || []).map(h => (h || '').trim().toLowerCase());
     const col = (name, pos) => { const i = head.indexOf(name.toLowerCase()); return i >= 0 ? i : pos; };
     const C = { code: col('Code', 0), title: col('Título', 1), key: col('Key', 2),
-                section: col('Sección', 3), chords: col('Letra y acordes', 4) };
+                section: col('Sección', 3), chords: col('Letra y acordes', 4),
+                others: head.indexOf('otras secciones') };   // -1 si el Sheet no tiene esa columna
 
     SONGS = rows.slice(1)
       .filter(r => r[C.code] && r[C.code].trim())          // filas sin code se ignoran
@@ -376,7 +377,12 @@ async function loadFromSheet() {
           : rawChords;
         const key = isSpanish ? normalizeKey(normalizeSpanishCase(rawKey)) : rawKey;
 
-        return { code: r[C.code].trim(), title: r[C.title].trim(), key, section: r[C.section].trim(), chordpro };
+        // Otras secciones (opcional): separadas por comas, como las deja el desplegable de varias opciones
+        const section = r[C.section].trim();
+        const others  = C.others >= 0 ? (r[C.others] || '').split(',').map(t => t.trim())
+                                             .filter((t, i, a) => t && t !== section && a.indexOf(t) === i) : [];
+
+        return { code: r[C.code].trim(), title: r[C.title].trim(), key, section, others, chordpro };
       });
 
     // Secciones: las que tienen alguna canción, en el orden de la hoja Secciones.
@@ -398,11 +404,10 @@ async function loadFromSheet() {
 
 // ── 8. LISTA DE CANCIONES Y FILTRO POR SECCIÓN ───────────────────────────────
 
-// Secciones de cada canción (por ahora una sola; vacía = borrador, ninguna).
-// Todo lo demás pasa por aquí, así que permitir varias secciones por canción
-// solo obligaría a cambiar esta función.
+// Secciones de cada canción: la principal (columna Sección, la que da el código) y
+// después las de la columna "Otras secciones". Sección vacía = borrador, ninguna.
 function songSections(s) {
-  return s.section ? [s.section] : [];
+  return s.section ? [s.section, ...s.others] : [];
 }
 
 // Texto seguro para meterlo en el HTML (por si una sección lleva < > & o comillas)
@@ -465,7 +470,10 @@ function listedSongs(withFilters = true) {
           || sinTildes(s.code).includes(q)
           || sinTildes(s.chordpro).includes(q);
     });
-  return THEMES.flatMap(t => filtered.filter(s => songSections(s).includes(t)));
+  // Con una sección elegida: primero sus canciones y después las que la tienen como "otra sección".
+  // En "Todas", cada canción sale una sola vez, en su sección principal.
+  if (theme) return [...filtered.filter(s => s.section === theme), ...filtered.filter(s => s.section !== theme)];
+  return THEMES.flatMap(t => filtered.filter(s => s.section === t));
 }
 
 // Lista agrupada por sección
@@ -481,8 +489,9 @@ function renderList() {
 
   const groups = {};
   for (const s of filtered) {
-    if (!groups[s.section]) groups[s.section] = [];
-    groups[s.section].push(s);
+    const g = activeTheme || s.section;   // con una sección elegida, todas van en su grupo
+    if (!groups[g]) groups[g] = [];
+    groups[g].push(s);
   }
   const orderedThemes = THEMES.filter(t => groups[t]);
 
@@ -543,7 +552,7 @@ function renderSong() {
 
   const toneText = formatTones(transposeSteps);
   document.getElementById('viewer-meta').textContent =
-    `${s.section}  ·  Tonalidad: ${currentKey}` +
+    `${songSections(s).join(', ')}  ·  Tonalidad: ${currentKey}` +
     (toneText ? `  (${toneText})` : '');
   document.getElementById('tone-label').textContent = toneText;
   updateViewerListButton();
