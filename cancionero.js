@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════
    CANCIONERO PASTORAL — funcionamiento
-   Versión 12 · 05/12/2026 (una canción puede estar en varias secciones: columna "Otras secciones")
+   Versión 14 · 07/12/2026 (la cejilla cambia con el tono, apartado 5b)
    Si cambias este archivo, sube el número de ?v= en index.html
 
    ÍNDICE
@@ -9,6 +9,7 @@
     3. Acordes: reconocerlos
     4. Notación Do-Re-Mi (inglés → español, al mostrar)
     5. Cambio de tono
+    5b. Cejilla al cambiar el tono
     6. Líneas especiales: "Intro: C F G" y paréntesis
     7. Carga de canciones desde el Google Sheet
     8. Lista de canciones y filtro por sección
@@ -60,6 +61,7 @@ function savePref(name, value) {
 
 let useSpanishNotation = loadPref('cancionero.spanish', false) === true;
 let lyricsOnly         = loadPref('cancionero.lyricsOnly', false) === true;
+let hideCapo           = loadPref('cancionero.hideCapo', false) === true;   // botón "Cej" (apartado 5b)
 const DEFAULT_FONT     = window.innerWidth <= 600 ? 13 : 15;   // en móvil, algo más pequeña
 let fontSize           = Math.max(10, Math.min(24, Number(loadPref('cancionero.fontSize', DEFAULT_FONT)) || DEFAULT_FONT));
 
@@ -148,6 +150,53 @@ function formatTones(semitones) {
   return `${sign}${String(abs / 2).replace('.', ',')} ${abs > 2 ? 'tonos' : 'tono'}`;
 }
 
+
+// ── 5b. CEJILLA AL CAMBIAR EL TONO ───────────────────────────────────────────
+// Quien toca cambia los acordes a otros más cómodos y la cejilla se mueve para que suene
+// igual que el original: si los acordes bajan medio tono, la cejilla sube un traste, y al revés.
+// - Canción con una línea "Cejilla 3er traste" (o "3º", "3r", "3"): la línea cambia de número
+//   y sale en azul. Si haría falta un traste de más de CAPO_MAX (o menos de 0), dice
+//   "Sin cejilla (0,5 tono más alto)": cuánto se aleja del original sin cejilla.
+// - Canción sin cejilla: si se bajan los acordes, la línea gris de arriba sugiere la cejilla.
+// En el tono original todo se ve como en el Sheet.
+// El botón "Cej" (junto al de solo letra) oculta la línea de cejilla y la sugerencia; se recuerda.
+const CAPO_MAX     = 7;
+const CAPO_LINE_RE = /^(\s*)cejilla\s*:?\s*(?:en\s+(?:el\s+)?)?(\d{1,2})\s*(?:º|ª|er|r|o)?\.?\s*(?:traste)?\s*$/i;
+
+// "Cejilla 1er traste", "Cejilla 2º traste"… ("1er" y "3er", como en el Sheet)
+function capoText(fret) {
+  return `Cejilla ${fret}${fret === 1 || fret === 3 ? 'er' : 'º'} traste`;
+}
+
+// Traste que hace falta para que suene como con la cejilla original, o null si no se puede
+function capoFor(originalFret, steps) {
+  const fret = ((originalFret - steps) % 12 + 12) % 12;
+  return fret <= CAPO_MAX ? fret : null;
+}
+
+// La línea de cejilla de la canción, ajustada al tono actual (las demás líneas, igual)
+function adjustCapoLine(line) {
+  const m = transposeSteps && line.match(CAPO_LINE_RE);
+  if (!m) return line;
+  const original = +m[2];
+  const fret = capoFor(original, transposeSteps);
+  let text;
+  if (fret) text = capoText(fret);
+  else if (fret === 0) text = 'Sin cejilla';
+  else {
+    // sin cejilla suena (cambio de tono − cejilla original) semitonos más alto: lo más cercano
+    const diff = ((transposeSteps - original) % 12 + 18) % 12 - 6;
+    text = `Sin cejilla (${formatTones(Math.abs(diff)).slice(1)} más ${diff > 0 ? 'alto' : 'bajo'})`;   // corto: cabe en el móvil
+  }
+  return `${m[1]}<span class="capo-line">${text}</span>`;
+}
+
+// Sugerencia para las canciones sin línea de cejilla ('' si no hace falta o no se puede)
+function capoSuggestion(text) {
+  if (!transposeSteps || text.split('\n').some(l => CAPO_LINE_RE.test(l))) return '';
+  const fret = capoFor(0, transposeSteps);
+  return fret ? `${capoText(fret)} para que suene como el original` : '';
+}
 
 // ── 6. LÍNEAS ESPECIALES: "Intro: C F G" Y PARÉNTESIS ────────────────────────
 // La librería no las reconoce bien: las "Intro:" del principio las hace desaparecer o las trata
@@ -410,11 +459,6 @@ function songSections(s) {
   return s.section ? [s.section, ...s.others] : [];
 }
 
-// Texto seguro para meterlo en el HTML (por si una sección lleva < > & o comillas)
-function escapeHtml(text) {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
 // Lee el orden de las secciones de la hoja Secciones (columna "Sección"; si no, la primera).
 // Si falla, devuelve una lista vacía y se usa el orden de aparición.
 async function loadSectionOrder() {
@@ -439,7 +483,7 @@ function renderThemeFilter() {
   div.innerHTML = ['Todas', ...THEMES].map((t, i) => {
     const isActive = (i === 0 && activeTheme === null) || t === activeTheme;
     const onclick  = i === 0 ? 'setTheme(null)' : `setTheme(THEMES[${i - 1}])`;
-    return `<button onclick="${onclick}" class="${isActive ? 'active' : ''}">${escapeHtml(t)}</button>`;
+    return `<button onclick="${onclick}" class="${isActive ? 'active' : ''}">${esc(t)}</button>`;
   }).join('');
 }
 
@@ -498,7 +542,7 @@ function renderList() {
   let html = '';
   for (const theme of orderedThemes) {
     if (orderedThemes.length > 1)
-      html += `<div class="theme-group-title">${escapeHtml(theme)}</div>`;
+      html += `<div class="theme-group-title">${esc(theme)}</div>`;
     for (const s of groups[theme]) {
       html += `<li class="${s.index === currentIndex ? 'active' : ''}" onclick="loadSong(${s.index})">
         <span class="song-code">${s.code}</span>${s.title}${listAddButton(s.index)}
@@ -551,9 +595,17 @@ function renderSong() {
   if (useSpanishNotation) currentKey = chordToSpanish(currentKey);
 
   const toneText = formatTones(transposeSteps);
-  document.getElementById('viewer-meta').textContent =
+  const meta = document.getElementById('viewer-meta');
+  meta.textContent =
     `${songSections(s).join(', ')}  ·  Tonalidad: ${currentKey}` +
     (toneText ? `  (${toneText})` : '');
+  const capoHint = capoSuggestion(s.chordpro);   // cejilla sugerida (apartado 5b)
+  if (capoHint && !hideCapo) {
+    const span = document.createElement('span');
+    span.className = 'capo-line';
+    span.textContent = capoHint;
+    meta.append('  ·  ', span);
+  }
   document.getElementById('tone-label').textContent = toneText;
   updateViewerListButton();
 
@@ -579,6 +631,14 @@ function renderSong() {
         ? `<span class="chord-line">${useSpanishNotation ? convertChordLine(line) : line}</span>`
         : line;
     });
+  }
+
+  // La cejilla, según el tono, o fuera si se ha ocultado con el botón "Cej" (apartado 5b)
+  if (hideCapo) {
+    coloredLines = coloredLines.filter(l => !CAPO_LINE_RE.test(l));
+    while (coloredLines.length && !coloredLines[0].trim()) coloredLines.shift();
+  } else {
+    coloredLines = coloredLines.map(adjustCapoLine);
   }
 
   const preElement = document.getElementById('song');
@@ -677,6 +737,20 @@ function updateLyricsButton() {
   const btn = document.getElementById('lyrics-toggle');
   btn.classList.toggle('crossed', !lyricsOnly);
   btn.title = lyricsOnly ? 'Mostrar acordes' : 'Solo letra (quitar acordes)';
+  btn.setAttribute('aria-label', btn.title);
+}
+
+// Botón "Cej": muestra u oculta la cejilla (apartado 5b), igual que el de solo letra
+function toggleCapo() {
+  hideCapo = !hideCapo;
+  savePref('cancionero.hideCapo', hideCapo);
+  updateCapoButton();
+  if (currentIndex !== null) renderSong();
+}
+function updateCapoButton() {
+  const btn = document.getElementById('capo-toggle');
+  btn.classList.toggle('crossed', !hideCapo);
+  btn.title = hideCapo ? 'Mostrar la cejilla' : 'Ocultar la cejilla';
   btn.setAttribute('aria-label', btn.title);
 }
 
@@ -1469,6 +1543,7 @@ window.addEventListener('keydown', e => {
 // ── 13. INICIO ───────────────────────────────────────────────────────────────
 updateNotationButton();
 updateLyricsButton();
+updateCapoButton();
 updateDarkButton();
 refreshMyList();
 loadFromSheet();
