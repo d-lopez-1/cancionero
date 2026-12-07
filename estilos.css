@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════
    CANCIONERO PASTORAL — estilos (aspecto de la web)
-   Versión 10 · 26/11/2026 (quitadas reglas que no se usaban)
+   Versión 14 · 07/12/2026 (cejilla en azul al cambiar el tono)
    Si cambias este archivo, sube el número de ?v= en index.html
    ═══════════════════════════════════════════════════════════════════════ */
 
@@ -54,6 +54,10 @@ li.active .song-code { color:#1a7a4a; }
 #lyrics-toggle .chord-icon { font-family:'Courier New',monospace; font-weight:bold; color:#1a7a4a; font-size:17px; line-height:1; }
 #lyrics-toggle.crossed .chord-icon { text-decoration:line-through; text-decoration-thickness:2px; }
 body.dark #lyrics-toggle .chord-icon { color:#4cc38a; }
+/* botón "Cej" (mostrar u ocultar la cejilla): como el de solo letra, en azul */
+#capo-toggle .capo-icon { font-family:'Courier New',monospace; font-weight:bold; color:#1f5fbf; font-size:15px; line-height:1; }
+#capo-toggle.crossed .capo-icon { text-decoration:line-through; text-decoration-thickness:2px; }
+body.dark #capo-toggle .capo-icon { color:#6ea8ff; }
 
 .font-size-controls { display:flex; gap:6px; align-items:center; }
 .font-size-controls button { font-size:14px; padding:6px 10px; }
@@ -61,6 +65,8 @@ body.dark #lyrics-toggle .chord-icon { color:#4cc38a; }
 /* la canción: letra monoespaciada, acordes en verde */
 #song pre { font-family:'Courier New',monospace; line-height:1.7; white-space:pre; overflow-x:auto; }
 #song .chord-line { color:#1a7a4a; font-weight:bold; }
+/* la cejilla cambiada por el tono (y la sugerida en la línea gris), en azul */
+.capo-line { color:#1f5fbf; font-weight:bold; }
 
 /* ── BOTONES DE ARRIBA: modo noche y ➕ proponer (a su izquierda) ─────────── */
 #dark-toggle { float:right; font-size:18px; padding:4px 10px; border:1px solid #ccc; border-radius:6px; background:#fff; cursor:pointer; }
@@ -160,6 +166,7 @@ body.dark .controls-divider { background:#3a3a3a; }
 body.dark .song-nav { background:#1e1e1e; color:#e4e4e4; border-color:#3a3a3a; }
 body.dark .song-nav:hover:not(:disabled) { background:#2a2a2a; }
 body.dark #song .chord-line { color:#4cc38a; }
+body.dark .capo-line { color:#6ea8ff; }
 body.dark #list-toggle, body.dark #list-add-btn, body.dark .my-list-buttons button,
 body.dark #song-list li .list-add { background:#1e1e1e; color:#e4e4e4; border-color:#3a3a3a; }
 body.dark #list-toggle.on, body.dark .list-add.in-list, body.dark #list-add-btn.in-list { background:#16301f; border-color:#2fae6a; color:#4cc38a; }
@@ -207,6 +214,7 @@ body.dark .my-list-num, body.dark .my-list-tone { color:#4cc38a; }
   #song pre { font-size:12pt !important; line-height:1.35; overflow:visible; margin:0; }
   #song .chord-line, body.dark #song .chord-line,
   #song-print .chord-line, #list-print .chord-line { color:#000; font-weight:bold; }
+  .capo-line, body.dark .capo-line { color:#000; font-weight:bold; }
 }
 
 /* ── MÓVIL (pantallas de 600 px o menos) ─────────────────────────────────── */
@@ -216,9 +224,12 @@ body.dark .my-list-num, body.dark .my-list-tone { color:#4cc38a; }
   #song-list li { padding: 11px 12px; }
   #song-viewer h2 { font-size: 19px; }
   .song-nav { font-size: 16px; padding: 6px 8px; }
-  .transpose-controls button { font-size: 14px; padding: 8px 7px; }   /* 7 px a los lados: así cabe también el 🖨️ en una fila */
+  .transpose-controls { gap: 4px; }
+  .transpose-controls .font-size-controls { gap: 4px; }
+  .transpose-controls button { font-size: 14px; padding: 8px 5px; }   /* 5 px a los lados y 4 px entre botones: así cabe también el 🖨️ en una fila */
+  #capo-toggle .capo-icon { font-size: 13px; }
   .controls-divider { display: none; }
-  #notation-toggle { margin-left: 0; padding: 6px 8px; }
+  #notation-toggle { margin-left: 0; padding: 6px 6px; }
   .transpose-controls .tone-label { display: none; }   /* ya sale en la línea de arriba ("+1 tono") */
   #my-list { padding:6px 6px 2px; }
   #my-list li { font-size:14px; gap:6px; padding:6px 4px 6px 6px; }
