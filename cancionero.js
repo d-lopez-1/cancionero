@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════
    CANCIONERO PASTORAL — funcionamiento
-   Versión 14 · 07/12/2026 (la cejilla cambia con el tono, apartado 5b)
+   Versión 15 · 08/12/2026 (en el móvil la letra se ajusta para que no se corte, apartado 9)
    Si cambias este archivo, sube el número de ?v= en index.html
 
    ÍNDICE
@@ -567,6 +567,7 @@ function loadSong(index, steps = 0, updateLink = true, fromMyList = false) {
   renderSong();
   renderList();
   document.getElementById('song-viewer').style.display = 'block';
+  fitSongWidth();   // ahora que el visor se ve, ya se puede medir (apartado 9)
   document.getElementById('song-viewer').scrollIntoView({ behavior: 'smooth', block: 'start' });
   // Desde la lista se añade un paso al historial (así "atrás" vuelve a la lista);
   // de una canción a otra se sustituye (así "atrás" no va recorriendo canciones)
@@ -644,7 +645,25 @@ function renderSong() {
   const preElement = document.getElementById('song');
   preElement.innerHTML = '<pre>' + coloredLines.join('\n') + '</pre>';
   preElement.querySelector('pre').style.fontSize = fontSize + 'px';
+  fitSongWidth();
 }
+
+// Si la línea más ancha no cabe en la pantalla (sobre todo en el móvil), se hace la letra de
+// esta canción un poco más pequeña, solo lo justo para que quepa y nunca por debajo de 10 px.
+// No cambia el tamaño elegido con A- / A+ (se sigue guardando igual): con A+ la letra crece
+// hasta el tamaño en que la canción cabe. Si el visor está oculto no se puede medir y no hace nada.
+function fitSongWidth() {
+  const pre = document.querySelector('#song pre');
+  if (!pre || !pre.clientWidth) return;
+  let size = fontSize;
+  pre.style.fontSize = size + 'px';
+  if (pre.scrollWidth > pre.clientWidth) {
+    size = Math.max(10, Math.floor(size * pre.clientWidth / pre.scrollWidth * 2) / 2);
+    pre.style.fontSize = size + 'px';
+    while (size > 10 && pre.scrollWidth > pre.clientWidth) pre.style.fontSize = (size -= 0.5) + 'px';
+  }
+}
+window.addEventListener('resize', fitSongWidth);   // al girar el móvil o cambiar el tamaño de la ventana
 
 // ── 9b. CANCIÓN ANTERIOR / SIGUIENTE (⏪ ⏩) ─────────────────────────────────
 // Siguen el orden de la lista que se está viendo (con la sección y el buscador aplicados).
