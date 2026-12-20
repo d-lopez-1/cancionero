@@ -51,6 +51,7 @@ let transposeSteps = 0;      // semitonos de cambio de tono de la canción abier
 let song           = null;   // canción abierta, ya preparada por la librería
 let activeTheme    = null;   // sección elegida en el filtro (null = Todas)
 let THEMES         = [];     // secciones con canciones, en el orden de la hoja Secciones (apartado 7)
+let HIDDEN         = {};     // secciones ocultas: { sección: clave } (columna "Clave" de la hoja Secciones)
 
 // Preferencias guardadas en el navegador (se recuerdan al recargar)
 function loadPref(name, fallback) {
@@ -406,7 +407,7 @@ async function loadFromSheet(again = false) {
     const text = await resp.text();
     sheetCopyInfo(resp, text);   // sin conexión: aviso con la fecha de la copia (apartado 12e)
     const order = await sectionOrder;
-    const sheetText = text + '\n' + order.join('\n');
+    const sheetText = text + '\n' + order.join('\n') + JSON.stringify(HIDDEN);
     if (again && sheetText === lastSheetText) return;   // nada nuevo en el Sheet
     lastSheetText = sheetText;
     const openSong = again && currentIndex !== null ? SONGS[currentIndex] : null;
@@ -474,6 +475,8 @@ function songSections(s) {
 
 // Lee el orden de las secciones de la hoja Secciones (columna "Sección"; si no, la primera).
 // Si falla, devuelve una lista vacía y se usa el orden de aparición.
+// Columna "Clave" (opcional): la sección que tiene clave está oculta (no sale en la lista,
+// ni en el filtro, ni en la búsqueda) salvo mientras se escribe esa clave en el buscador.
 async function loadSectionOrder(again = false) {
   try {
     const resp = await fetch(SECTIONS_CSV_URL, again ? { cache: 'no-cache' } : {});
@@ -483,7 +486,11 @@ async function loadSectionOrder(again = false) {
       caches.open('cancionero').then(c => c.put(SECTIONS_CSV_URL,
         new Response(text, { headers: { 'Content-Type': 'text/csv; charset=utf-8' } }))).catch(() => {});
     const rows = parseCSV(text);
-    const c = Math.max(0, (rows[0] || []).map(h => (h || '').trim().toLowerCase()).indexOf('sección'));
+    const head = (rows[0] || []).map(h => (h || '').trim().toLowerCase());
+    const c = Math.max(0, head.indexOf('sección')), k = head.indexOf('clave');
+    HIDDEN = {};
+    if (k >= 0) for (const r of rows.slice(1))
+      if ((r[c] || '').trim() && (r[k] || '').trim()) HIDDEN[r[c].trim()] = sinTildes(r[k].trim());
     return rows.slice(1).map(r => (r[c] || '').trim()).filter(Boolean);
   } catch (e) {
     return [];
@@ -494,6 +501,7 @@ function renderThemeFilter() {
   const div = document.getElementById('theme-filter');
   // El botón lleva el número de la sección (no su nombre), así funcionan nombres con apóstrofo
   div.innerHTML = ['Todas', ...THEMES].map((t, i) => {
+    if (i > 0 && HIDDEN[t]) return '';   // las secciones ocultas no tienen botón
     const isActive = (i === 0 && activeTheme === null) || t === activeTheme;
     const onclick  = i === 0 ? 'setTheme(null)' : `setTheme(THEMES[${i - 1}])`;
     return `<button onclick="${onclick}" class="${isActive ? 'active' : ''}">${esc(t)}</button>`;
@@ -521,6 +529,7 @@ function listedSongs(withFilters = true) {
   const filtered = SONGS
     .map((s, i) => ({ ...s, index: i }))
     .filter(s => {
+      if (HIDDEN[s.section]) return q === HIDDEN[s.section];   // oculta: solo con su clave exacta
       if (theme && !songSections(s).includes(theme)) return false;
       if (!q) return true;
       return sinTildes(s.title).includes(q)
