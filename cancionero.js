@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════
    CANCIONERO PASTORAL — funcionamiento
-   Versión 15 · 08/12/2026 (en el móvil la letra se ajusta para que no se corte, apartado 9)
+   Versión 16 · 20/12/2026 (al volver a la app se recargan las canciones del Sheet, apartado 12g)
    Si cambias este archivo, sube el número de ?v= en index.html
 
    ÍNDICE
@@ -22,6 +22,8 @@
    12c. Mis listas (📋)
    12d. Compartir una lista con un enlace
    12e. Sin conexión (sw.js)
+   12f. Desplazamiento automático (▶️)
+   12g. Canciones al día al volver a la web / app
    13. Inicio
    ═══════════════════════════════════════════════════════════════════════ */
 
@@ -391,13 +393,23 @@ function showListMessage(text, isError) {
     `<li class="list-message${isError ? ' error' : ''}">${text}</li>`;
 }
 
-async function loadFromSheet() {
-  showListMessage('Cargando canciones...');
-  const sectionOrder = loadSectionOrder();   // a la vez que las canciones
+// again = true: se vuelve a cargar al volver a la web/app (apartado 12g). Entonces no se borra
+// la lista mientras carga, y si nada ha cambiado en el Sheet no se toca nada.
+let lastSheetText = null, lastSheetLoad = 0;
+async function loadFromSheet(again = false) {
+  lastSheetLoad = Date.now();
+  if (!again) showListMessage('Cargando canciones...');
+  const sectionOrder = loadSectionOrder(again);   // a la vez que las canciones
   try {
-    const resp = await fetch(SHEET_CSV_URL);
+    // Al volver a cargar se pide al navegador que no use su copia de hace unos minutos
+    const resp = await fetch(SHEET_CSV_URL, again ? { cache: 'no-cache' } : {});
     const text = await resp.text();
     sheetCopyInfo(resp, text);   // sin conexión: aviso con la fecha de la copia (apartado 12e)
+    const order = await sectionOrder;
+    const sheetText = text + '\n' + order.join('\n');
+    if (again && sheetText === lastSheetText) return;   // nada nuevo en el Sheet
+    lastSheetText = sheetText;
+    const openSong = again && currentIndex !== null ? SONGS[currentIndex] : null;
     const rows = parseCSV(text);
 
     // Cada columna se busca por el nombre de su cabecera (fila 1), así se pueden
@@ -437,14 +449,15 @@ async function loadFromSheet() {
     // Secciones: las que tienen alguna canción, en el orden de la hoja Secciones.
     // Las que no estén en esa hoja (o si no se puede leer) van detrás, en el orden de su primera canción.
     const inUse = [...new Set(SONGS.flatMap(songSections))];
-    const order = (await sectionOrder).filter(t => inUse.includes(t));
-    THEMES = [...new Set([...order, ...inUse])];
+    THEMES = [...new Set([...order.filter(t => inUse.includes(t)), ...inUse])];
     if (activeTheme !== null && !THEMES.includes(activeTheme)) activeTheme = null;
 
+    if (openSong) { keepOpenSong(openSong); return; }   // vuelta a la web con una canción abierta (12g)
     renderThemeFilter();
     renderList();
-    openFromLink();   // si se ha abierto un enlace a una canción (#205/+2), se abre
+    if (!again) openFromLink();   // si se ha abierto un enlace a una canción (#205/+2), se abre
   } catch (e) {
+    if (again && SONGS.length) return;   // al volver a cargar, si falla, se sigue con lo que había
     showListMessage('Error al cargar. Comprueba que el Google Sheet está publicado como CSV.', true);
     console.error(e);
   }
@@ -461,9 +474,9 @@ function songSections(s) {
 
 // Lee el orden de las secciones de la hoja Secciones (columna "Sección"; si no, la primera).
 // Si falla, devuelve una lista vacía y se usa el orden de aparición.
-async function loadSectionOrder() {
+async function loadSectionOrder(again = false) {
   try {
-    const resp = await fetch(SECTIONS_CSV_URL);
+    const resp = await fetch(SECTIONS_CSV_URL, again ? { cache: 'no-cache' } : {});
     if (!resp.ok) return [];
     const text = await resp.text();
     if (!resp.headers.get('X-Cancionero-Copia') && window.caches)   // copia para usarla sin conexión
@@ -1557,6 +1570,41 @@ function stopOnUserAction(e) {
 window.addEventListener('keydown', e => {
   if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) stopAutoScroll();
 });
+
+
+// ── 12g. CANCIONES AL DÍA AL VOLVER A LA WEB / APP ──────────────────────────
+// La app instalada se queda abierta en segundo plano. Cada vez que se vuelve a ella (o a la
+// pestaña), se vuelven a leer las canciones del Sheet, sin borrar la lista mientras carga.
+// Si nada ha cambiado, no se toca nada. Si algo ha cambiado, se pone al día la lista, y la
+// canción abierta sigue abierta en el mismo tono, en el mismo sitio de la página.
+// Sin conexión: si sw.js da la copia guardada, sale el aviso 📴 como al abrir; si falla, se
+// sigue con lo que había. Como mucho una vez cada 30 segundos.
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - lastSheetLoad > 30000)
+    loadFromSheet(SONGS.length > 0);   // si la primera vez falló, se carga como al abrir
+});
+
+// Vuelve a pintar la canción que estaba abierta con lo nuevo del Sheet (la busca por código y
+// título; si su código ha cambiado, por título). Si ya no está, se cierra.
+function keepOpenSong(old) {
+  let i = SONGS.findIndex(s => s.code === old.code && s.title === old.title);
+  if (i === -1) i = SONGS.findIndex(s => s.title === old.title);
+  if (i === -1) i = SONGS.findIndex(s => s.code === old.code);
+  renderThemeFilter();
+  if (i === -1) {   // la han quitado del Sheet
+    history.replaceState(null, '', location.pathname + location.search);
+    closeSong();
+    return;
+  }
+  const y = window.scrollY;
+  currentIndex = i;
+  song = songInTone(i, transposeSteps);
+  renderSong();
+  renderList();
+  if (old.code !== SONGS[i].code) updateLinkInAddressBar(false);   // el enlace con el código nuevo
+  window.scrollTo(0, y);
+}
 
 
 // ── 13. INICIO ───────────────────────────────────────────────────────────────
